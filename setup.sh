@@ -70,6 +70,16 @@ choose_modules() {
     for m in "${picked[@]}"; do [[ -n $m ]] && SELECTED+=("$m"); done
 }
 
+# In GitHub Actions, publish a module failure (with its last output lines) as an
+# error annotation, so the cause shows on the run page without opening logs.
+ci_annotate() {
+    [[ ${GITHUB_ACTIONS:-} == true ]] || return 0
+    local tail_txt
+    tail_txt=$(tail -n 15 "$ci_log" | sed 's/\x1b\[[0-9;]*m//g')
+    tail_txt=${tail_txt//'%'/'%25'}; tail_txt=${tail_txt//$'\r'/'%0D'}; tail_txt=${tail_txt//$'\n'/'%0A'}
+    echo "::error title=Module '$1' failed (exit $2)::$tail_txt"
+}
+
 main() {
     local all=false assume_yes=false
     SELECTED=()
@@ -118,14 +128,26 @@ main() {
     if ! has curl || ! has gpg; then apt_install curl ca-certificates gnupg; fi
 
     local -a done_ok=() failed=()
+    local ci_log; ci_log=$(mktemp)
+    trap 'rm -f "$ci_log"' EXIT
     for m in "${SELECTED[@]}"; do
         title "$m — ${MODULE_DESC[$m]}"
         # Each module runs in a subshell with errexit, so one failure doesn't stop the rest.
         set +e
-        ( set -e; "install_$m" )
-        local rc=$?
+        if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+            ( set -e; "install_$m" ) 2>&1 | tee "$ci_log"
+            local rc=${PIPESTATUS[0]}
+        else
+            ( set -e; "install_$m" )
+            local rc=$?
+        fi
         set -e
-        if [[ $rc -eq 0 ]]; then done_ok+=("$m"); ok "$m done"; else failed+=("$m"); error "$m failed (exit $rc)"; fi
+        if [[ $rc -eq 0 ]]; then
+            done_ok+=("$m"); ok "$m done"
+        else
+            failed+=("$m"); error "$m failed (exit $rc)"
+            ci_annotate "$m" "$rc"
+        fi
     done
 
     title "Summary"

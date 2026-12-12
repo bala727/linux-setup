@@ -34,9 +34,15 @@ has() { command -v "$1" >/dev/null 2>&1; }
 if [[ $EUID -eq 0 ]]; then SUDO=(); else SUDO=(sudo); fi
 
 # The real (non-root) user, even when the script is run with sudo.
-TARGET_USER=${SUDO_USER:-${USER:-$(id -un)}}
-TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
-TARGET_HOME=${TARGET_HOME:-$HOME}
+# shellcheck disable=SC2034  # TARGET_HOME is used by setup.sh and the modules
+if [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then
+    TARGET_USER=$SUDO_USER
+    TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+else
+    # Trust $HOME: it can differ from the passwd entry (containers, CI runners).
+    TARGET_USER=$(id -un)
+    TARGET_HOME=$HOME
+fi
 
 # Run a command as the target user (for per-user installs like nvm).
 as_user() {
