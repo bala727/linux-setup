@@ -75,7 +75,7 @@ choose_modules() {
 ci_annotate() {
     [[ ${GITHUB_ACTIONS:-} == true ]] || return 0
     local tail_txt
-    tail_txt=$(tail -n 15 "$ci_log" | sed 's/\x1b\[[0-9;]*m//g')
+    tail_txt=$(tail -n 15 "$CI_LOG" | sed 's/\x1b\[[0-9;]*m//g')
     tail_txt=${tail_txt//'%'/'%25'}; tail_txt=${tail_txt//$'\r'/'%0D'}; tail_txt=${tail_txt//$'\n'/'%0A'}
     echo "::error title=Module '$1' failed (exit $2)::$tail_txt"
 }
@@ -128,14 +128,14 @@ main() {
     if ! has curl || ! has gpg; then apt_install curl ca-certificates gnupg; fi
 
     local -a done_ok=() failed=()
-    local ci_log; ci_log=$(mktemp)
-    trap 'rm -f "$ci_log"' EXIT
+    CI_LOG=$(mktemp)
+    trap 'rm -f "$CI_LOG"' EXIT
     for m in "${SELECTED[@]}"; do
         title "$m — ${MODULE_DESC[$m]}"
         # Each module runs in a subshell with errexit, so one failure doesn't stop the rest.
         set +e
         if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-            ( set -e; "install_$m" ) 2>&1 | tee "$ci_log"
+            ( set -e; "install_$m" ) 2>&1 | tee "$CI_LOG"
             local rc=${PIPESTATUS[0]}
         else
             ( set -e; "install_$m" )
