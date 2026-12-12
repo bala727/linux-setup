@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: ShellCheck
+        run: shellcheck -x setup.sh lib/*.sh modules/*.sh
+      - name: Dry run (all modules)
+        run: bash setup.sh --dry-run --all
+
+  install-ubuntu:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install modules
+        run: bash setup.sh --yes base python node kubernetes gcloud gh media docker
+      - name: Verify
+        run: |
+          git --version && jq --version
+          python3 --version && pipx --version
+          bash -c 'source ~/.nvm/nvm.sh && node --version && npm --version'
+          kubectl version --client && helm version
+          gcloud --version | head -1
+          gh --version | head -1
+          ffmpeg -version | head -1
+          docker --version
+      - name: Re-run is idempotent
+        run: bash setup.sh --yes base gh kubernetes
+
+  install-container:
+    needs: lint
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:24.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}   # bare image as root, no sudo: every module really installs
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install all modules except VS Code
+        run: bash setup.sh --yes base python node docker kubernetes gcloud gh media
+      - name: Verify
+        run: |
+          git --version && python3 --version && pipx --version
+          bash -c 'source ~/.nvm/nvm.sh && node --version'
+          docker --version && docker compose version
+          kubectl version --client && helm version
+          gcloud --version | head -1
+          gh --version | head -1
+          ffmpeg -version | head -1
+      - name: Re-run is idempotent
+        run: bash setup.sh --yes docker kubernetes gcloud gh
